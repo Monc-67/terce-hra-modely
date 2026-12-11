@@ -5070,7 +5070,19 @@
       }
       if (touchMode) exitPointerLockSafe();
       const nw = document.getElementById('btn-newwin');
-      if (nw) nw.classList.toggle('hidden', !(nw.dataset.inframe && !touchMode));
+      if (nw) {
+        nw.classList.toggle('hidden', !nw.dataset.inframe);
+        nw.textContent = touchMode ? '📱 Hrát přes celou obrazovku' : '🖥 Hrát v novém okně – lepší ovládání myší';
+        if (touchMode) {
+          nw.classList.add('bg-amber-400', 'text-slate-950');
+          nw.classList.remove('bg-slate-800', 'text-white');
+        } else {
+          nw.classList.remove('bg-amber-400', 'text-slate-950');
+          nw.classList.add('bg-slate-800', 'text-white');
+        }
+      }
+      const fsb = document.getElementById('btn-fullscreen');
+      if (fsb && fsb.dataset.mode === 'newwin') fsb.classList.toggle('hidden', !touchMode);
     }
 
     function setPointerLockFailed() {
@@ -5303,7 +5315,23 @@
       const root = document.documentElement;
       const fsReq = root.requestFullscreen || root.webkitRequestFullscreen;
       const fsEnabled = document.fullscreenEnabled || document.webkitFullscreenEnabled;
-      if (fsBtn && fsReq && fsEnabled) {
+      let inFrameFs = false;
+      try {
+        inFrameFs = window.self !== window.top;
+      } catch (_) {
+        inFrameFs = true;
+      }
+      if (fsBtn && inFrameFs && !(fsReq && fsEnabled)) {
+        // ve vložené stránce celou obrazovku nejde zapnout -> tlačítko otevře hru na samostatné stránce
+        fsBtn.dataset.mode = 'newwin';
+        fsBtn.title = 'Hrát přes celou obrazovku';
+        fsBtn.addEventListener('click', () => {
+          const url = (window.TERCE_CONFIG && window.TERCE_CONFIG.fullUrl) || 'https://monc-67.github.io/terce-hra-modely/';
+          try {
+            window.open(url, '_blank', 'noopener');
+          } catch (_) {}
+        });
+      } else if (fsBtn && fsReq && fsEnabled) {
         fsBtn.classList.remove('hidden');
         fsBtn.addEventListener('click', () => {
           try {
