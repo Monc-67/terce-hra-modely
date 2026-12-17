@@ -3725,8 +3725,8 @@
     }
 
     const DRONE_VARIANTS = {
-      normal: { maxHp: GAME_CONFIG.droneMaxHp, shield: 0, projSpeed: 16.5, damage: GAME_CONFIG.droneDamage, interval: GAME_CONFIG.droneAttackInterval, burst: 1, speedMult: 1.0, keepDist: 8.0, lead: 0.45, score: 450, color: 0xff3b30, scale: 1.0 },
-      heavy: { maxHp: 300, shield: 200, projSpeed: 27, damage: 9, interval: 2.0, burst: 3, speedMult: 1.15, keepDist: 6.5, lead: 0.8, score: 900, color: 0xff2bd6, scale: 1.25 }
+      normal: { maxHp: GAME_CONFIG.droneMaxHp, shield: 0, projSpeed: 16.5, damage: GAME_CONFIG.droneDamage, interval: GAME_CONFIG.droneAttackInterval, burst: 1, speedMult: 1.0, keepDist: 8.0, lead: 0.5, score: 450, color: 0xff3b30, scale: 1.0 },
+      heavy: { maxHp: 300, shield: 200, projSpeed: 27.5, damage: 9, interval: 2.0, burst: 3, speedMult: 1.15, keepDist: 6.5, lead: 0.85, score: 900, color: 0xff2bd6, scale: 1.25 }
     };
 
     function droneCfg(d) {
