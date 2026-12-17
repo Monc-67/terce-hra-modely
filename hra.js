@@ -139,7 +139,7 @@
         recoilPitch: 0.09,
         recoilClimb: 0.0075,
         recoilYaw: 0.004,
-        maxBloom: 1.3,
+        maxBloom: 1.15,
         recoilRecovery: 5,
         pitchFreq: 135,
         noiseDur: 0.065
