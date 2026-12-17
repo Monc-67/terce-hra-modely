@@ -90,6 +90,22 @@
       dp27: 7500
     };
 
+    /* Vlastnosti zbraní:
+       magSize          – náboje v zásobníku
+       reloadDuration   – délka přebíjení (s)
+       fireInterval     – pauza mezi výstřely (s); menší = rychlejší střelba
+       spread           – základní rozptyl (zlomek šířky obrazovky; 0.01 = max ±0,5 %), při míření ×0.45
+       recoilSpreadMult – o kolik se rozptyl zvětší s každou ranou v dávce (0.23 = +23 % základního rozptylu za ránu)
+       maxBloom         – strop zvětšení rozptylu (1.3 = rozptyl může vyrůst nejvýš na 2,3× základní)
+       recoilRecovery   – jak rychle se zbraň uklidní (počet "ran" za sekundu, o které klesne nahromaděný ráz)
+       recoilClimb      – o kolik hlaveň trvale vyskočí nahoru za každou ránu (radiány; 0.01 ≈ 0,57°), sčítá se
+       recoilYaw        – náhodné uhýbání do stran za ránu (radiány), sčítá se
+       recoilZ          – cuknutí modelu zbraně dozadu (jen vzhled)
+       recoilPitch      – krátké poskočení pohledu při výstřelu (rychle se vrátí)
+       pitchFreq        – výška tónu výstřelu (Hz), noiseDur – délka zvuku výstřelu (s)
+       pointsPerHit     – základní body za terč */
+    const RECOIL_MAX_CLIMB = 0.14; // nejvyšší možné vyskočení hlavně (≈ 8°)
+
     const WEAPONS = {
       pistol: {
         id: 'pistol',
@@ -102,6 +118,11 @@
         pointsPerHit: 100,
         recoilZ: 0.11,
         recoilPitch: 0.07,
+        // Sčítaný zpětný ráz (viz popis u WEAPONS):
+        recoilClimb: 0.012,
+        recoilYaw: 0.002,
+        maxBloom: 0.5,
+        recoilRecovery: 7,
         pitchFreq: 210,
         noiseDur: 0.09
       },
@@ -116,6 +137,10 @@
         pointsPerHit: 100,
         recoilZ: 0.075,
         recoilPitch: 0.09,
+        recoilClimb: 0.0075,
+        recoilYaw: 0.004,
+        maxBloom: 1.3,
+        recoilRecovery: 5,
         pitchFreq: 135,
         noiseDur: 0.065
       },
@@ -130,6 +155,10 @@
         pointsPerHit: 100,
         recoilZ: 0.185,
         recoilPitch: 0.125,
+        recoilClimb: 0.011,
+        recoilYaw: 0.006,
+        maxBloom: 1.6,
+        recoilRecovery: 3.5,
         pitchFreq: 105,
         noiseDur: 0.11
       }
@@ -196,6 +225,11 @@
       walkBobTimer: 0,
       recoilOffset: 0,
       recoilPitchOffset: 0,
+      recoilHeat: 0,
+      recoilClimb: 0,
+      recoilYawDrift: 0,
+      shotHeatBefore: 0,
+      sinceShot: 9,
       weaponSwitchAnim: 0,
       lastFrameTime: performance.now(),
       respawnTimer: 0
@@ -3839,6 +3873,16 @@
       } catch (_) {}
     }
 
+    function applyLookPitch(delta) {
+      // pohyb dolů nejdřív "spotřebuje" vyskočení hlavně (jako stahování zbraně v reálu)
+      if (delta < 0 && state.recoilClimb > 0) {
+        const absorb = Math.min(state.recoilClimb, -delta);
+        state.recoilClimb -= absorb;
+        delta += absorb;
+      }
+      state.pitch += delta;
+    }
+
     function damagePlayer(amount) {
       if (state.phase !== 'playing') return;
       state.playerHp = Math.max(0, state.playerHp - amount);
@@ -4050,6 +4094,15 @@
       state.shotsFired += 1;
       state.recoilOffset = spec.recoilZ;
       state.recoilPitchOffset = spec.recoilPitch;
+      // sčítaný zpětný ráz
+      state.shotHeatBefore = state.recoilHeat;
+      state.recoilHeat = Math.min(state.recoilHeat + 1, 30);
+      const heatF = Math.min(1, state.recoilHeat / 8);
+      const climbStep = (spec.recoilClimb || 0) * (state.isAiming ? 0.75 : 1) * (0.7 + heatF * 0.6);
+      state.recoilClimb = Math.min(RECOIL_MAX_CLIMB, state.recoilClimb + climbStep);
+      state.recoilYawDrift = Math.max(-0.05, Math.min(0.05,
+        state.recoilYawDrift + (Math.random() - 0.5) * 2 * (spec.recoilYaw || 0) * (0.5 + heatF)));
+      state.sinceShot = 0;
       soundFX.playShot(key);
 
       const flash = muzzleFlashes[key];
@@ -4069,8 +4122,9 @@
       }, 55);
 
       if (scene && camera) {
-        const recoilPenalty = state.recoilOffset * (spec.recoilSpreadMult || 0);
-        const totalSpread = spec.spread + recoilPenalty;
+        // rozptyl roste s každou ranou v dávce (až do stropu maxBloom)
+        const bloom = Math.min(spec.maxBloom || 0, (spec.recoilSpreadMult || 0) * state.shotHeatBefore);
+        const totalSpread = spec.spread * (1 + bloom);
         const aimSpread = state.isAiming ? totalSpread * 0.45 : totalSpread;
         const raycaster = new THREE.Raycaster();
         raycaster.setFromCamera(
@@ -4362,6 +4416,9 @@
       state.pitch = 0;
       state.recoilOffset = 0;
       state.recoilPitchOffset = 0;
+      state.recoilHeat = 0;
+      state.recoilClimb = 0;
+      state.recoilYawDrift = 0;
       state.respawnTimer = 0;
       state.lastFrameTime = performance.now();
 
@@ -4590,6 +4647,21 @@
 
       state.recoilOffset += (0 - state.recoilOffset) * Math.min(1, dt * 18);
       state.recoilPitchOffset += (0 - state.recoilPitchOffset) * Math.min(1, dt * 16);
+      // nahromaděný ráz postupně klesá; hlaveň se vrací, až hráč přestane střílet
+      const curSpec = WEAPONS[state.currentWeapon];
+      state.sinceShot += dt;
+      // po puštění spouště se zbraň uklidní 2× rychleji
+      const recov = (curSpec.recoilRecovery || 5) * (state.sinceShot > 0.12 ? 2 : 1);
+      state.recoilHeat = Math.max(0, state.recoilHeat - recov * dt);
+      if (state.sinceShot > 0.12) {
+        const back = Math.min(1, dt * 5);
+        state.recoilClimb -= state.recoilClimb * back;
+        state.recoilYawDrift -= state.recoilYawDrift * back;
+      }
+      if (dom.crosshair) {
+        const bloomNow = Math.min(curSpec.maxBloom || 0, (curSpec.recoilSpreadMult || 0) * state.recoilHeat);
+        dom.crosshair.style.scale = (1 + bloomNow * 0.6).toFixed(3);
+      }
       state.weaponSwitchAnim += (0 - state.weaponSwitchAnim) * Math.min(1, dt * 14);
 
       const targetFov = state.isAiming ? GAME_CONFIG.zoomFov : GAME_CONFIG.defaultFov;
@@ -4599,10 +4671,10 @@
       }
 
       camera.rotation.order = 'YXZ';
-      camera.rotation.y = state.yaw;
+      camera.rotation.y = state.yaw + state.recoilYawDrift;
       camera.rotation.x = Math.max(
         -Math.PI * 0.45,
-        Math.min(Math.PI * 0.45, state.pitch + state.recoilPitchOffset)
+        Math.min(Math.PI * 0.45, state.pitch + state.recoilPitchOffset + state.recoilClimb)
       );
 
       const wcfg = WEAPON_MODEL_CFG[state.currentWeapon];
@@ -5157,7 +5229,7 @@
     function lookByDelta(dx, dy) {
       const sens = TOUCH_LOOK_SENS * (state.isAiming ? GAME_CONFIG.adsSensitivityFactor : 1);
       state.yaw -= dx * sens;
-      state.pitch -= dy * sens;
+      applyLookPitch(-dy * sens);
       const limit = Math.PI * 0.44;
       state.pitch = Math.max(-limit, Math.min(limit, state.pitch));
     }
@@ -5549,7 +5621,7 @@
 
         const sens = GAME_CONFIG.mouseSensitivity * (state.isAiming ? GAME_CONFIG.adsSensitivityFactor : 1);
         state.yaw -= (e.movementX || 0) * sens;
-        state.pitch -= (e.movementY || 0) * sens;
+        applyLookPitch(-(e.movementY || 0) * sens);
         const limit = Math.PI * 0.44;
         state.pitch = Math.max(-limit, Math.min(limit, state.pitch));
       });
